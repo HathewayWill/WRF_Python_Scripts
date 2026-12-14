@@ -15,6 +15,8 @@ called for every timestep, then x/y bounds are checked. No cross-domain
 fallback is attempted. Outputs a PNG and full-precision CSV.
 
 Scientific caveats:
+* Operational Td and RH are saturation-limited. CSV retains the original
+  wrf-python td2/rh2, uncapped RH, Q2, PSFC, and supersaturation flag.
 * RAINC+RAINNC+(optional RAINSH) are total model precipitation accumulators,
   including frozen precipitation water equivalent, not exclusively rain.
 * ACSNOW is used for snow accumulation where present; SNOWNC, when used,
@@ -159,6 +161,26 @@ def derived_point(nc, name, idx, y, x):
         raise RuntimeError(f'Cannot obtain wrf-python {name} at time={idx}, j={y}, i={x}: {exc}') from exc
 
 
+def saturation_qc(temp_c, dew_c_raw):
+    """Return saturation-limited Td/RH and uncapped RH for diagnostics.
+
+    Invert wrf-python DCOMPUTETD's vapor-pressure approximation at T and Td
+    to calculate RH using the same liquid-water saturation relationship.
+    Preserve supersaturation separately; do not modify model state.
+    """
+    nan = float('nan')
+    if not (np.isfinite(temp_c) and np.isfinite(dew_c_raw)):
+        return nan, nan, nan, None
+    if temp_c <= -243.5 or dew_c_raw <= -243.5:
+        return nan, nan, nan, None
+    log_es = (19.48 * temp_c + 440.8) / (243.5 + temp_c)
+    log_e = (19.48 * dew_c_raw + 440.8) / (243.5 + dew_c_raw)
+    rh_uncapped = float(100.0 * np.exp(log_e - log_es))
+    supersaturated = bool(dew_c_raw > temp_c)
+    return (min(dew_c_raw, temp_c), min(rh_uncapped, 100.0),
+            rh_uncapped, supersaturated)
+
+
 def true_wind_components(nc, idx, y, x):
     """Earth-relative components; never mislabel raw grid-relative direction."""
     try:
@@ -257,8 +279,11 @@ def process_frame(args):
         x, y = xy
         try:
             temp_c = raw_point(nc, 'T2', idx, y, x) - 273.15
-            dew_c = derived_point(nc, 'td2', idx, y, x)
-            rh = derived_point(nc, 'rh2', idx, y, x)
+            dew_c_raw = derived_point(nc, 'td2', idx, y, x)
+            rh_pct_wrf = derived_point(nc, 'rh2', idx, y, x)
+            q2 = raw_point(nc, 'Q2', idx, y, x)
+            psfc = raw_point(nc, 'PSFC', idx, y, x)
+            dew_c, rh, rh_uncapped, supersaturated = saturation_qc(temp_c, dew_c_raw)
             pressure = derived_point(nc, 'slp', idx, y, x)
             solar = raw_point(nc, 'SWDOWN', idx, y, x)
             # RAINSH is not written by every WRF configuration.
@@ -285,7 +310,10 @@ def process_frame(args):
             print(f'[SKIP] {dt:%Y-%m-%d %H:%MZ}: {exc}', flush=True)
             return None
         return dict(valid_time=dt, temp_c=float(temp_c), dew_c=float(dew_c),
-                    rh_pct=float(rh), slp_hpa=float(pressure), solar_wm2=float(solar),
+                    rh_pct=float(rh), dew_c_raw=float(dew_c_raw),
+                    rh_pct_wrf=float(rh_pct_wrf), rh_pct_uncapped=float(rh_uncapped),
+                    supersaturated=supersaturated, q2_kgkg=float(q2), psfc_pa=float(psfc),
+                    slp_hpa=float(pressure), solar_wm2=float(solar),
                     wind_ms=float(speed), wind_dir_deg=float(direction),
                     precip_cumulative_mm=float(precip),
                     snow_cumulative_swe_mm=float(snow), snow_source=snow_source,
@@ -562,9 +590,10 @@ def write_csv(samples, path):
     keys = ['valid_time','temp_c','dew_c','rh_pct','slp_hpa','solar_wm2',
             'wind_ms','wind_dir_deg','precip_cumulative_mm','precip_hour_mm',
             'snow_cumulative_swe_mm','snow_hour_swe_mm','snow_hour_10to1_mm','snow_source',
-            'grid_i','grid_j','wrf_file','time_index']
+            'grid_i','grid_j','wrf_file','time_index',
+            'dew_c_raw','rh_pct_wrf','rh_pct_uncapped','supersaturated','q2_kgkg','psfc_pa']
     if not METRIC:
-        keys += ['temp_f','dew_f','wind_mph','precip_hour_in','snow_hour_swe_in','snow_hour_10to1_in']
+        keys += ['temp_f','dew_f','wind_mph','precip_hour_in','snow_hour_swe_in','snow_hour_10to1_in','dew_f_raw']
     Path(path).parent.mkdir(parents=True,exist_ok=True)
     with open(path, 'w', newline='', encoding='utf-8') as f:
         w=csv.DictWriter(f,fieldnames=keys)
@@ -574,6 +603,7 @@ def write_csv(samples, path):
             o['valid_time']=r['valid_time'].strftime('%Y-%m-%dT%H:%M:%SZ')
             if not METRIC:
                 o.update(temp_f=32+1.8*r['temp_c'], dew_f=32+1.8*r['dew_c'],
+                         dew_f_raw=32+1.8*r['dew_c_raw'],
                          wind_mph=2.2369362921*r['wind_ms'],
                          precip_hour_in=r['precip_hour_mm']*MM_TO_IN,
                          snow_hour_swe_in=r['snow_hour_swe_mm']*MM_TO_IN,
@@ -620,6 +650,12 @@ def main(argv=None):
         dedup[r['valid_time']]=r
     samples=list(dedup.values())
     compute_one_hour_rates(samples)
+    supersaturated = [r for r in samples if r['supersaturated']]
+    if supersaturated:
+        max_excess = max(r['dew_c_raw'] - r['temp_c'] for r in supersaturated)
+        print(f'[WARN] Supersaturation in {len(supersaturated)}/{len(samples)} samples; '
+              f'max raw Td-T = {max_excess:.3f} C. Operational Td/RH capped; '
+              'raw diagnostics retained in CSV (unless disabled).')
     safe_city = re.sub(r'[^\w .,-]+','_',args.city).strip()
     out_dir=Path(args.output_dir) if args.output_dir else Path(f'meteogram_{safe_city}_{UNIT_SYSTEM}')
     png=out_dir/f'meteogram_{safe_city}_{UNIT_SYSTEM}.png'

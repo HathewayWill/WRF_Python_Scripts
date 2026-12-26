@@ -55,7 +55,9 @@ import numpy as np
 # WRF imports
 ###############################################################################
 import wrf
-from cartopy.mpl.gridliner import LATITUDE_FORMATTER, LONGITUDE_FORMATTER
+from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
+LATITUDE_FORMATTER = LatitudeFormatter()
+LONGITUDE_FORMATTER = LongitudeFormatter()
 from metpy.units import units
 from netCDF4 import Dataset
 from PIL import Image

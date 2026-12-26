@@ -93,7 +93,9 @@ from netCDF4 import Dataset
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
 import cartopy.mpl.ticker as cticker
-from cartopy.mpl.gridliner import LONGITUDE_FORMATTER, LATITUDE_FORMATTER
+from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
+LATITUDE_FORMATTER = LatitudeFormatter()
+LONGITUDE_FORMATTER = LongitudeFormatter()
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 import matplotlib.ticker as ticker

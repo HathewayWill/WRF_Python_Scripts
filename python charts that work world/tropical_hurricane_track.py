@@ -90,7 +90,9 @@ from scipy.ndimage import gaussian_filter
 try:
     import cartopy.crs as crs
     import cartopy.feature as cfeature
-    from cartopy.mpl.gridliner import LATITUDE_FORMATTER, LONGITUDE_FORMATTER
+    from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
+    LATITUDE_FORMATTER = LatitudeFormatter()
+    LONGITUDE_FORMATTER = LongitudeFormatter()
 except ImportError:
     crs = None
     cfeature = None

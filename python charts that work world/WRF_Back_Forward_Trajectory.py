@@ -93,7 +93,9 @@ import cartopy.crs as crs
 import cartopy.feature as cfeature
 import geopandas as gpd
 import metpy.calc as mpcalc
-from cartopy.mpl.gridliner import LATITUDE_FORMATTER, LONGITUDE_FORMATTER
+from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
+LATITUDE_FORMATTER = LatitudeFormatter()
+LONGITUDE_FORMATTER = LongitudeFormatter()
 from metpy.units import units
 import pandas as pd
 from netCDF4 import Dataset

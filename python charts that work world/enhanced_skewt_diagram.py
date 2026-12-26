@@ -1397,7 +1397,6 @@ def add_feature(
 map_features = [
     ("physical", "10m", cfeature.COLORS["land"], "black", 0.50, "minor_islands"),
     ("physical", "10m", "none", "black", 0.50, "coastline"),
-    ("cultural", "10m", "none", "red", 0.80, "roads", 2),
     ("physical", "10m", cfeature.COLORS["water"], None, None, "ocean_scale_rank", -1),
     ("physical", "10m", cfeature.COLORS["water"], "lightgrey", 0.75, "lakes", 0),
     ("cultural", "10m", "none", "grey", 1.00, "admin_1_states_provinces", 2),
